@@ -17,6 +17,10 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 \
 WORKDIR /app
 COPY --from=build --chown=app:app /app/.mastra/output ./.mastra/output
 COPY --from=build --chown=app:app /app/workspace ./workspace
+# Public RDS roots for verified PostgreSQL connections.
+ADD --checksum=sha256:b1711d12bae51838581281e23b6cb97b1074016873b4dafc80ed14002462dd77 --chmod=0444 \
+    https://truststore.pki.rds.amazonaws.com/us-east-1/us-east-1-bundle.pem /etc/ssl/certs/rds-us-east-1.pem
+
 USER app
 EXPOSE 3000
 CMD ["node", "/app/.mastra/output/index.mjs"]
