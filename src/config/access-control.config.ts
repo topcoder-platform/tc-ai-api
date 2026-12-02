@@ -47,6 +47,8 @@ export type AccessCategory = 'agent' | 'workflow' | 'tool' | 'route';
 export const MEMBER_ROLES_COPILOT_AND_UP: string[] = ['administrator', 'Talent Manager', 'Copilot'];
 export const MEMBER_ROLES_TALENT_MANAGER_AND_UP: string[] = ['administrator', 'Talent Manager'];
 
+const SKILL_EXTRACTION_MEMBER_ROLES = [...MEMBER_ROLES_COPILOT_AND_UP, 'Project Manager'];
+
 export const DEFAULT_ACCESS_POLICIES: Record<AccessCategory, Record<string, AccessPolicy>> = {
     agent: {
         // Skills extraction is a member-facing feature. Roles only ⇒ every
@@ -54,7 +56,7 @@ export const DEFAULT_ACCESS_POLICIES: Record<AccessCategory, Record<string, Acce
         // WORKFLOW policy below, which invokes this agent in-process.
         'skillsMatchingAgent': {
             mode: 'restricted',
-            roles: MEMBER_ROLES_COPILOT_AND_UP,
+            roles: SKILL_EXTRACTION_MEMBER_ROLES,
         },
         // Keep in step with the `challenge-context` WORKFLOW policy below,
         // which invokes this agent in-process. Roles only ⇒ M2M denied.
@@ -86,7 +88,7 @@ export const DEFAULT_ACCESS_POLICIES: Record<AccessCategory, Record<string, Acce
         // Keep in step with the `skillsMatchingAgent` AGENT policy above.
         'skill-extraction-workflow': {
             mode: 'restricted',
-            roles: MEMBER_ROLES_COPILOT_AND_UP,
+            roles: SKILL_EXTRACTION_MEMBER_ROLES,
         },
         // Keep in step with the `challenge-parser-agent` AGENT policy above.
         'challenge-context': {
