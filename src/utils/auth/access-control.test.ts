@@ -343,10 +343,11 @@ describe('resolveAccessPolicy', () => {
         expect(resolveAccessPolicy('workflow', 'skill-extraction-workflow')).toEqual(expected);
     });
 
-    it('resolves the challenge-context pair to the three-role member policy by default', () => {
+    it('resolves the challenge-context pair to the three-role member policy plus the reviewer M2M scope by default', () => {
         const expected = {
             mode: 'restricted',
             roles: ['administrator', 'Talent Manager', 'Copilot'],
+            scopes: ['ai:context-workflow:create'],
         };
         expect(resolveAccessPolicy('agent', 'challenge-parser-agent')).toEqual(expected);
         expect(resolveAccessPolicy('workflow', 'challenge-context')).toEqual(expected);
@@ -482,6 +483,25 @@ describe('authorizeAccessPolicy', () => {
         expect(authorizeAccessPolicy(caller, authRequest(`${workflow}/create-run`, 'POST'))).toBe(true);
         expect(authorizeAccessPolicy(caller, authRequest(`${workflow}/start?runId=run-1`, 'POST'))).toBe(true);
         expect(authorizeAccessPolicy(caller, authRequest(`${workflow}/runs/run-1`))).toBe(true);
+    });
+
+    it('lets the AI reviewer M2M token create, start, and poll a challenge-context run (PM-6850)', () => {
+        const reviewer = m2mUser(['ai:context-workflow:create']);
+        const workflow = '/v6/ai/workflows/challenge-context';
+        expect(authorizeAccessPolicy(reviewer, authRequest(`${workflow}/create-run`, 'POST'))).toBe(true);
+        expect(authorizeAccessPolicy(reviewer, authRequest(`${workflow}/start?runId=run-1`, 'POST'))).toBe(true);
+        expect(authorizeAccessPolicy(reviewer, authRequest(`${workflow}/runs/run-1`))).toBe(true);
+        // The registry-key spelling resolves to the same policy.
+        expect(
+            authorizeAccessPolicy(reviewer, authRequest('/v6/ai/workflows/challengeContextWorkflow/create-run', 'POST')),
+        ).toBe(true);
+    });
+
+    it('still denies an M2M token without the challenge-context scope, and keeps the member roles', () => {
+        const createRun = authRequest('/v6/ai/workflows/challenge-context/create-run', 'POST');
+        expect(authorizeAccessPolicy(m2mUser(['read:challenges']), createRun)).toBe(false);
+        expect(authorizeAccessPolicy(memberUser(['Copilot']), createRun)).toBe(true);
+        expect(authorizeAccessPolicy(memberUser(['Topcoder User']), createRun)).toBe(false);
     });
 
     it('lets a Copilot member into skills extraction but not JD rewriting', () => {
