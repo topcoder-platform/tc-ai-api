@@ -337,8 +337,8 @@ Because Mastra's `getAgentById`/`getWorkflowById` fall back to the registry key,
 ```
 skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (agent)
 skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (workflow)
-challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
-challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
+challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: [ai:context-workflow:create]  (agent)
+challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: [ai:context-workflow:create]  (workflow)
 challenge-search-agent     roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
 challenge-search           roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (workflow)
 jd-rewriter-agent          roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
@@ -501,7 +501,7 @@ The agent is used within the workflow's `generateSkillCandidateTerms` step via i
 | **Model**  | `createModel('AWSBedrock', 'us.anthropic.claude-sonnet-5-5')` by default |
 | **Memory** | None                                                            |
 | **Tools**  | None — pure structured-output extractor                        |
-| **Access** | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `challenge-context` |
+| **Access** | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, `scopes: ['ai:context-workflow:create']` (the AI reviewer's M2M token) — same gate as `challenge-context` |
 
 Reads a full challenge specification (public + private description, skills, metadata) and returns structured JSON: requirements (grouped), tech stack, runtime environment, existing-codebase status, and submission guidelines. Used by `challenge-context-workflow`'s `parse-challenge-context` step, invoked as four focused, partly-parallel extraction calls (requirements+grouping, then tech/runtime + codebase + guidelines in parallel) via `generateWithStructuredOutputFallback`, each validated against the source text afterward to prune hallucinated items.
 
@@ -1192,7 +1192,7 @@ Mastra automatically exposes the following REST endpoints:
 | `/v6/ai/workflows/skill-extraction-workflow/runs/:runId` | `GET` | Get workflow run status/result | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/generate` | `POST` | Direct agent text generation | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/stream` | `POST` | Direct agent streaming generation | same as above |
-| `/v6/ai/workflows/challenge-context/start` | `POST` | Structured challenge context extraction | `administrator`, `Talent Manager`, `Copilot` members; M2M denied |
+| `/v6/ai/workflows/challenge-context/start` | `POST` | Structured challenge context extraction | `administrator`, `Talent Manager`, `Copilot` members; M2M with `ai:context-workflow:create` |
 | `/v6/ai/workflows/jd-autowrite/start` | `POST` | Rewrite a job description into canonical form | `administrator`, `Talent Manager` members; M2M denied |
 | `/v6/ai/workflows/challenge-search/start` | `POST` | Deterministic ranked challenge search (no LLM) | `administrator`, `Talent Manager` members; M2M denied |
 | `/v6/ai/agents/challenge-search-agent/generate` | `POST` | Synthesised NL challenge search | `administrator`, `Talent Manager` members; M2M denied |
