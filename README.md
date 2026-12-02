@@ -335,8 +335,8 @@ Because Mastra's `getAgentById`/`getWorkflowById` fall back to the registry key,
 **Shipped defaults.** These targets are restricted out of the box:
 
 ```
-skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
-skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
+skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (agent)
+skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (workflow)
 challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
 challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
 challenge-search-agent     roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
@@ -361,7 +361,7 @@ fetch-project-by-id        roles: [administrator, Talent Manager]  scopes: none 
 fetch-client-projects      roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (tool)
 ```
 
-The first eight pair each member-facing agent with the workflow that invokes it in-process, so the agent route isn't a bypass of the workflow gate (and vice versa): skills extraction and challenge context are open to `administrator`, `Talent Manager` and `Copilot` members; challenge search and JD autowrite to `administrator` and `Talent Manager` only. None configures `scopes`, so every M2M caller is denied on all eight. If a service client ever needs one of them, set **both** `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_ROLES` (repeating the role list) **and** `_SCOPES` — an env override *replaces* the code default rather than merging with it, so a `_SCOPES`-only override drops the roles and locks every member out.
+The first eight pair each member-facing agent with the workflow that invokes it in-process, so the agent route isn't a bypass of the workflow gate (and vice versa): skills extraction allows administrators, Talent Managers, Copilots, and Project Managers. Challenge context allows administrators, Talent Managers, and Copilots. Challenge search and JD autowrite allow administrators and Talent Managers. None configures `scopes`, so every M2M caller is denied on all eight. If a service client ever needs one of them, set **both** `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_ROLES` (repeating the role list) **and** `_SCOPES` — an env override *replaces* the code default rather than merging with it, so a `_SCOPES`-only override drops the roles and locks every member out.
 
 `challenge-ingestion`, `challenge-bulk-ingestion` and `rag-challenges` all rewrite the shared challenge vector index. The last three (`fetch-challenge-resources`, `fetch-project-by-id`, `fetch-client-projects`) are different: they're `restricted` to match the RBAC platform-ui already enforces one layer up on the only UI surface that reaches them, not because the underlying data is sensitive to write. `fetch-project-by-id` was `public` before [ADR 0007](docs/adr/0007-client-billing-account-project-visibility.md) — it's now restricted because it also surfaces a project's client/billing identity, not just project detail.
 
@@ -480,7 +480,7 @@ Every default is overridable per-agent via `<AGENT>_AI_PROVIDER` / `<AGENT>_AI_M
 | **Model**   | `createModel('AWSBedrock', 'us.anthropic.claude-haiku-5-5')` by default |
 | **Memory**  | PostgreSQL-backed conversation memory        |
 | **Scorers** | Answer Relevancy, Prompt Alignment — sampled, only when `LOCAL_DEV=true` |
-| **Access**  | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `skill-extraction-workflow` |
+| **Access**  | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager']`, no `scopes` (all M2M callers denied) — same gate as `skill-extraction-workflow` |
 
 **System Prompt Behavior:**
 
@@ -676,7 +676,7 @@ The core business logic lives in `skill-extraction-workflow.ts`, organized as a 
 
 **Input:** `{ jobDescription: string }`  
 **Output:** `{ jobDescription, matches: [{ id, name, score }], skillCandidateTerms: string[] }`  
-**Access:** `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `skillsMatchingAgent`, which it invokes in-process
+**Access:** `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager']`, no `scopes` (all M2M callers denied) — same gate as `skillsMatchingAgent`, which it invokes in-process
 
 #### Step Pipeline
 
@@ -1188,7 +1188,7 @@ Mastra automatically exposes the following REST endpoints:
 
 | Endpoint | Method | Description | Access (see [Access control](#access-control)) |
 | --- | --- | --- | --- |
-| `/v6/ai/workflows/skill-extraction-workflow/start` | `POST` | Start the skill extraction workflow | `administrator`, `Talent Manager`, `Copilot` members; M2M denied |
+| `/v6/ai/workflows/skill-extraction-workflow/start` | `POST` | Start the skill extraction workflow | `administrator`, `Talent Manager`, `Copilot`, `Project Manager` members; M2M denied |
 | `/v6/ai/workflows/skill-extraction-workflow/runs/:runId` | `GET` | Get workflow run status/result | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/generate` | `POST` | Direct agent text generation | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/stream` | `POST` | Direct agent streaming generation | same as above |

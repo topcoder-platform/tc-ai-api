@@ -81,8 +81,8 @@ function m2mUser(scopes: string[] = []): Record<string, unknown> {
  * adaptToMastraAuthRequest() returns a HonoRequestLike ({ raw, headers, header }),
  * NOT a Request — so `request.url` is undefined and getWebRequest() is required.
  */
-function authRequest(path: string) {
-    const raw = new Request(`http://localhost${path}`);
+function authRequest(path: string, method = 'GET') {
+    const raw = new Request(`http://localhost${path}`, { method });
     return { raw, headers: raw.headers, header: (n: string) => raw.headers.get(n) ?? undefined };
 }
 
@@ -334,13 +334,20 @@ describe('resolveAccessPolicy', () => {
         expect(resolveAccessPolicy('route', 'catalog')).toEqual({ mode: 'restricted', roles: ['administrator'] });
     });
 
-    it('resolves the skills / challenge-context pairs to the three-role member policy with no env set', () => {
+    it('includes Project Managers in the skills agent and workflow policies by default', () => {
+        const expected = {
+            mode: 'restricted',
+            roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager'],
+        };
+        expect(resolveAccessPolicy('agent', 'skillsMatchingAgent')).toEqual(expected);
+        expect(resolveAccessPolicy('workflow', 'skill-extraction-workflow')).toEqual(expected);
+    });
+
+    it('resolves the challenge-context pair to the three-role member policy by default', () => {
         const expected = {
             mode: 'restricted',
             roles: ['administrator', 'Talent Manager', 'Copilot'],
         };
-        expect(resolveAccessPolicy('agent', 'skillsMatchingAgent')).toEqual(expected);
-        expect(resolveAccessPolicy('workflow', 'skill-extraction-workflow')).toEqual(expected);
         expect(resolveAccessPolicy('agent', 'challenge-parser-agent')).toEqual(expected);
         expect(resolveAccessPolicy('workflow', 'challenge-context')).toEqual(expected);
     });
@@ -467,6 +474,14 @@ describe('authorizeAccessPolicy', () => {
         expect(
             authorizeAccessPolicy(memberUser([]), authRequest('/v6/ai/agents/some-unregistered-agent/generate')),
         ).toBe(true);
+    });
+
+    it('allows a Project Manager to create, start, and poll a skills extraction run', () => {
+        const caller = memberUser(['Project Manager']);
+        const workflow = '/v6/ai/workflows/skillExtractionWorkflow';
+        expect(authorizeAccessPolicy(caller, authRequest(`${workflow}/create-run`, 'POST'))).toBe(true);
+        expect(authorizeAccessPolicy(caller, authRequest(`${workflow}/start?runId=run-1`, 'POST'))).toBe(true);
+        expect(authorizeAccessPolicy(caller, authRequest(`${workflow}/runs/run-1`))).toBe(true);
     });
 
     it('lets a Copilot member into skills extraction but not JD rewriting', () => {
