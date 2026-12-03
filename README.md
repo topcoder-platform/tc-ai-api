@@ -53,7 +53,7 @@ The service exposes a Hono-based HTTP API (managed by Mastra's built-in server),
 | **Linting**         | ESLint 9 + typescript-eslint                                |
 | **Formatting**      | Prettier 3.8+                                               |
 | **CI/CD**           | CircleCI → AWS ECS (Fargate)                                |
-| **Container**       | Docker (node:24.13.0-alpine)                                |
+| **Container**       | Docker (node:26.13.1-alpine)                                |
 
 ---
 
@@ -335,10 +335,10 @@ Because Mastra's `getAgentById`/`getWorkflowById` fall back to the registry key,
 **Shipped defaults.** These targets are restricted out of the box:
 
 ```
-skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
-skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
-challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
-challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
+skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (agent)
+skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (workflow)
+challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: [ai:context-workflow:create]  (agent)
+challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: [ai:context-workflow:create]  (workflow)
 challenge-search-agent     roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
 challenge-search           roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (workflow)
 jd-rewriter-agent          roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
@@ -361,7 +361,7 @@ fetch-project-by-id        roles: [administrator, Talent Manager]  scopes: none 
 fetch-client-projects      roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (tool)
 ```
 
-The first eight pair each member-facing agent with the workflow that invokes it in-process, so the agent route isn't a bypass of the workflow gate (and vice versa): skills extraction and challenge context are open to `administrator`, `Talent Manager` and `Copilot` members; challenge search and JD autowrite to `administrator` and `Talent Manager` only. None configures `scopes`, so every M2M caller is denied on all eight. If a service client ever needs one of them, set **both** `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_ROLES` (repeating the role list) **and** `_SCOPES` — an env override *replaces* the code default rather than merging with it, so a `_SCOPES`-only override drops the roles and locks every member out.
+The first eight pair each member-facing agent with the workflow that invokes it in-process, so the agent route isn't a bypass of the workflow gate (and vice versa): skills extraction allows administrators, Talent Managers, Copilots, and Project Managers. Challenge context allows administrators, Talent Managers, and Copilots. Challenge search and JD autowrite allow administrators and Talent Managers. None configures `scopes`, so every M2M caller is denied on all eight. If a service client ever needs one of them, set **both** `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_ROLES` (repeating the role list) **and** `_SCOPES` — an env override *replaces* the code default rather than merging with it, so a `_SCOPES`-only override drops the roles and locks every member out.
 
 `challenge-ingestion`, `challenge-bulk-ingestion` and `rag-challenges` all rewrite the shared challenge vector index. The last three (`fetch-challenge-resources`, `fetch-project-by-id`, `fetch-client-projects`) are different: they're `restricted` to match the RBAC platform-ui already enforces one layer up on the only UI surface that reaches them, not because the underlying data is sensitive to write. `fetch-project-by-id` was `public` before [ADR 0007](docs/adr/0007-client-billing-account-project-visibility.md) — it's now restricted because it also surfaces a project's client/billing identity, not just project detail.
 
@@ -480,7 +480,7 @@ Every default is overridable per-agent via `<AGENT>_AI_PROVIDER` / `<AGENT>_AI_M
 | **Model**   | `createModel('AWSBedrock', 'us.anthropic.claude-haiku-5-5')` by default |
 | **Memory**  | PostgreSQL-backed conversation memory        |
 | **Scorers** | Answer Relevancy, Prompt Alignment — sampled, only when `LOCAL_DEV=true` |
-| **Access**  | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `skill-extraction-workflow` |
+| **Access**  | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager']`, no `scopes` (all M2M callers denied) — same gate as `skill-extraction-workflow` |
 
 **System Prompt Behavior:**
 
@@ -501,7 +501,7 @@ The agent is used within the workflow's `generateSkillCandidateTerms` step via i
 | **Model**  | `createModel('AWSBedrock', 'us.anthropic.claude-sonnet-5-5')` by default |
 | **Memory** | None                                                            |
 | **Tools**  | None — pure structured-output extractor                        |
-| **Access** | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `challenge-context` |
+| **Access** | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, `scopes: ['ai:context-workflow:create']` (the AI reviewer's M2M token) — same gate as `challenge-context` |
 
 Reads a full challenge specification (public + private description, skills, metadata) and returns structured JSON: requirements (grouped), tech stack, runtime environment, existing-codebase status, and submission guidelines. Used by `challenge-context-workflow`'s `parse-challenge-context` step, invoked as four focused, partly-parallel extraction calls (requirements+grouping, then tech/runtime + codebase + guidelines in parallel) via `generateWithStructuredOutputFallback`, each validated against the source text afterward to prune hallucinated items.
 
@@ -676,7 +676,7 @@ The core business logic lives in `skill-extraction-workflow.ts`, organized as a 
 
 **Input:** `{ jobDescription: string }`  
 **Output:** `{ jobDescription, matches: [{ id, name, score }], skillCandidateTerms: string[] }`  
-**Access:** `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `skillsMatchingAgent`, which it invokes in-process
+**Access:** `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager']`, no `scopes` (all M2M callers denied) — same gate as `skillsMatchingAgent`, which it invokes in-process
 
 #### Step Pipeline
 
@@ -1160,7 +1160,7 @@ A code review automation workflow (details in the workflow file).
 
 ### Docker
 
-The multi-stage Dockerfile builds with Node.js 26.12.1 and pnpm 11.15.1, installs the frozen root lockfile, and runs lint, tests and dependency compatibility checks. The generated `.mastra/output` server receives the same security overrides and immutable shared-client reference before its production dependencies are installed.
+The multi-stage Dockerfile builds with Node.js 26.13.1 and pnpm 11.15.1, installs the frozen root lockfile, and runs lint, tests and dependency compatibility checks. The generated `.mastra/output` server receives the same security overrides and immutable shared-client reference before its production dependencies are installed.
 
 The final Alpine image contains the generated server and the `workspace` skill assets. It uses Alpine's dynamically linked Node.js 26 package, runs as UID 10001, and starts `index.mjs` directly. Mastra Studio is disabled and temporary files use `/tmp`. `WORKSPACE_PATH` defaults to `/app/workspace`; ECS may override it. The server listens on `PORT` (default 3000). Supply configuration through ECS environment variables or secrets; `.env` files are excluded from the image.
 
@@ -1188,11 +1188,11 @@ Mastra automatically exposes the following REST endpoints:
 
 | Endpoint | Method | Description | Access (see [Access control](#access-control)) |
 | --- | --- | --- | --- |
-| `/v6/ai/workflows/skill-extraction-workflow/start` | `POST` | Start the skill extraction workflow | `administrator`, `Talent Manager`, `Copilot` members; M2M denied |
+| `/v6/ai/workflows/skill-extraction-workflow/start` | `POST` | Start the skill extraction workflow | `administrator`, `Talent Manager`, `Copilot`, `Project Manager` members; M2M denied |
 | `/v6/ai/workflows/skill-extraction-workflow/runs/:runId` | `GET` | Get workflow run status/result | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/generate` | `POST` | Direct agent text generation | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/stream` | `POST` | Direct agent streaming generation | same as above |
-| `/v6/ai/workflows/challenge-context/start` | `POST` | Structured challenge context extraction | `administrator`, `Talent Manager`, `Copilot` members; M2M denied |
+| `/v6/ai/workflows/challenge-context/start` | `POST` | Structured challenge context extraction | `administrator`, `Talent Manager`, `Copilot` members; M2M with `ai:context-workflow:create` |
 | `/v6/ai/workflows/jd-autowrite/start` | `POST` | Rewrite a job description into canonical form | `administrator`, `Talent Manager` members; M2M denied |
 | `/v6/ai/workflows/challenge-search/start` | `POST` | Deterministic ranked challenge search (no LLM) | `administrator`, `Talent Manager` members; M2M denied |
 | `/v6/ai/agents/challenge-search-agent/generate` | `POST` | Synthesised NL challenge search | `administrator`, `Talent Manager` members; M2M denied |
