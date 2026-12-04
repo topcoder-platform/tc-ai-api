@@ -15,5 +15,8 @@
   "branch": "develop",
   "images": {
     "tc-ai-api": "tc-ai-api"
+  },
+  "imageUsers": {
+    "tc-ai-api": "app"
   }
 }
