@@ -18,5 +18,10 @@
   },
   "imageUsers": {
     "tc-ai-api": "app"
+  },
+  "devJwtParameters": {
+    "tc-ai-api": [
+      "/config/tc-ai-api/appvar/JWT_ISSUER_POLICIES"
+    ]
   }
 }
