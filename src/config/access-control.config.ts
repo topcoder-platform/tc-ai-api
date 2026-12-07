@@ -47,6 +47,16 @@ export type AccessCategory = 'agent' | 'workflow' | 'tool' | 'route';
 export const MEMBER_ROLES_COPILOT_AND_UP: string[] = ['administrator', 'Talent Manager', 'Copilot'];
 export const MEMBER_ROLES_TALENT_MANAGER_AND_UP: string[] = ['administrator', 'Talent Manager'];
 
+/**
+ * M2M scope for generating a challenge's review context. The AI reviewer (a Gitea Actions job with a
+ * client-credentials token) starts `challenge-context` itself when a challenge reaches AI review
+ * without one (PM-6850). The scope must exist on the AUTH0_M2M_AUDIENCE API and be granted to the
+ * reviewer's M2M client.
+ */
+export const CHALLENGE_CONTEXT_M2M_SCOPES: string[] = ['ai:context-workflow:create'];
+
+const SKILL_EXTRACTION_MEMBER_ROLES = [...MEMBER_ROLES_COPILOT_AND_UP, 'Project Manager'];
+
 export const DEFAULT_ACCESS_POLICIES: Record<AccessCategory, Record<string, AccessPolicy>> = {
     agent: {
         // Skills extraction is a member-facing feature. Roles only ⇒ every
@@ -54,13 +64,14 @@ export const DEFAULT_ACCESS_POLICIES: Record<AccessCategory, Record<string, Acce
         // WORKFLOW policy below, which invokes this agent in-process.
         'skillsMatchingAgent': {
             mode: 'restricted',
-            roles: MEMBER_ROLES_COPILOT_AND_UP,
+            roles: SKILL_EXTRACTION_MEMBER_ROLES,
         },
         // Keep in step with the `challenge-context` WORKFLOW policy below,
-        // which invokes this agent in-process. Roles only ⇒ M2M denied.
+        // which invokes this agent in-process.
         'challenge-parser-agent': {
             mode: 'restricted',
             roles: MEMBER_ROLES_COPILOT_AND_UP,
+            scopes: CHALLENGE_CONTEXT_M2M_SCOPES,
         },
         // Same audience as its restricted tools (ADR 0005–0008) and the
         // `challenge-search` WORKFLOW policy below. Roles only ⇒ M2M denied.
@@ -86,12 +97,15 @@ export const DEFAULT_ACCESS_POLICIES: Record<AccessCategory, Record<string, Acce
         // Keep in step with the `skillsMatchingAgent` AGENT policy above.
         'skill-extraction-workflow': {
             mode: 'restricted',
-            roles: MEMBER_ROLES_COPILOT_AND_UP,
+            roles: SKILL_EXTRACTION_MEMBER_ROLES,
         },
         // Keep in step with the `challenge-parser-agent` AGENT policy above.
+        // Members from the Work app, and the AI reviewer's M2M token when a
+        // challenge reaches AI review without a context.
         'challenge-context': {
             mode: 'restricted',
             roles: MEMBER_ROLES_COPILOT_AND_UP,
+            scopes: CHALLENGE_CONTEXT_M2M_SCOPES,
         },
         // Keep in step with the `challenge-search-agent` AGENT policy above.
         'challenge-search': {

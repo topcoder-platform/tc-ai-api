@@ -53,7 +53,7 @@ The service exposes a Hono-based HTTP API (managed by Mastra's built-in server),
 | **Linting**         | ESLint 9 + typescript-eslint                                |
 | **Formatting**      | Prettier 3.8+                                               |
 | **CI/CD**           | CircleCI → AWS ECS (Fargate)                                |
-| **Container**       | Docker (node:24.13.0-alpine)                                |
+| **Container**       | Docker (node:26.13.1-alpine)                                |
 
 ---
 
@@ -161,6 +161,7 @@ tc-ai-api/
 | `CHALLENGE_SEARCH_AI_MODEL_ID`      | No       | `us.anthropic.claude-haiku-5-5`        | Model id for `challenge-search-agent`                              |
 | `BEDROCK_PROMPT_CACHE_ENABLED`      | No       | `true`                                 | Global kill switch for Bedrock prompt caching (see below)         |
 | `BEDROCK_PROMPT_CACHE_TTL`          | No       | `5m`                                   | Bedrock cache checkpoint TTL — `5m` or `1h`                       |
+| `BEDROCK_CLAUDE_INFERENCE_PROFILE_ARNS` | No | — | Comma-separated application inference profile ARNs backed by a Claude 3.5+ model. Required when an `*_AI_MODEL_ID` is such an ARN: enables Claude handling (structured output without forced tool use) and prompt caching for it |
 | `ACCESS_CONTROL_DEFAULT_POLICY`     | No       | `public`                               | Global fallback policy for any agent/workflow/tool with no explicit policy — `public` or `deny` |
 | `ACCESS_CONTROL_ROLES_CLAIM`        | No       | `https://<TC_API_BASE domain>/roles`   | JWT claim key carrying member role names — override only if a tenant diverges from the convention |
 | `ACCESS_CONTROL_BLOCKED_SUBJECTS`   | No       | empty                                  | Comma-separated JWT subjects denied across protected API routes, before role/scope policies |
@@ -169,7 +170,7 @@ tc-ai-api/
 | `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_SCOPES` | No | —                            | Per-target override: comma-separated M2M scopes (implies `restricted`) |
 
 > \* Auth0 variables are required unless `DISABLE_AUTH=true`.
-> \*\* `M2M_AUTH_CLIENT_ID`/`M2M_AUTH_CLIENT_SECRET` are only exercised if a tool is explicitly opted into `TOOL_M2M_FALLBACK_CONFIG` (`src/config/tool-auth-fallback.config.ts`) — no tool is today, so these aren't required for the currently-shipped behavior, only for future fallback use.
+> \*\* `M2M_AUTH_CLIENT_ID`/`M2M_AUTH_CLIENT_SECRET` are needed whenever tc-ai-api uses its own service M2M token: tools opted into `TOOL_M2M_FALLBACK_CONFIG` (`src/config/tool-auth-fallback.config.ts`) or passing `forceM2M`, the `challenge-context` workflow's challenge fetch, and — under `DISABLE_AUTH=true` — every Topcoder platform call made without a requestor token.
 
 ---
 
@@ -334,10 +335,10 @@ Because Mastra's `getAgentById`/`getWorkflowById` fall back to the registry key,
 **Shipped defaults.** These targets are restricted out of the box:
 
 ```
-skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
-skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
-challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (agent)
-challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: none — all M2M denied    (workflow)
+skillsMatchingAgent        roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (agent)
+skill-extraction-workflow  roles: [administrator, Talent Manager, Copilot, Project Manager]  scopes: none — all M2M denied    (workflow)
+challenge-parser-agent     roles: [administrator, Talent Manager, Copilot]  scopes: [ai:context-workflow:create]  (agent)
+challenge-context          roles: [administrator, Talent Manager, Copilot]  scopes: [ai:context-workflow:create]  (workflow)
 challenge-search-agent     roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
 challenge-search           roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (workflow)
 jd-rewriter-agent          roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (agent)
@@ -360,7 +361,7 @@ fetch-project-by-id        roles: [administrator, Talent Manager]  scopes: none 
 fetch-client-projects      roles: [administrator, Talent Manager]  scopes: none — all M2M denied    (tool)
 ```
 
-The first eight pair each member-facing agent with the workflow that invokes it in-process, so the agent route isn't a bypass of the workflow gate (and vice versa): skills extraction and challenge context are open to `administrator`, `Talent Manager` and `Copilot` members; challenge search and JD autowrite to `administrator` and `Talent Manager` only. None configures `scopes`, so every M2M caller is denied on all eight. If a service client ever needs one of them, set **both** `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_ROLES` (repeating the role list) **and** `_SCOPES` — an env override *replaces* the code default rather than merging with it, so a `_SCOPES`-only override drops the roles and locks every member out.
+The first eight pair each member-facing agent with the workflow that invokes it in-process, so the agent route isn't a bypass of the workflow gate (and vice versa): skills extraction allows administrators, Talent Managers, Copilots, and Project Managers. Challenge context allows administrators, Talent Managers, and Copilots. Challenge search and JD autowrite allow administrators and Talent Managers. None configures `scopes`, so every M2M caller is denied on all eight. If a service client ever needs one of them, set **both** `ACCESS_POLICY_<CATEGORY>_<TARGET_KEY>_ROLES` (repeating the role list) **and** `_SCOPES` — an env override *replaces* the code default rather than merging with it, so a `_SCOPES`-only override drops the roles and locks every member out.
 
 `challenge-ingestion`, `challenge-bulk-ingestion` and `rag-challenges` all rewrite the shared challenge vector index. The last three (`fetch-challenge-resources`, `fetch-project-by-id`, `fetch-client-projects`) are different: they're `restricted` to match the RBAC platform-ui already enforces one layer up on the only UI surface that reaches them, not because the underlying data is sensitive to write. `fetch-project-by-id` was `public` before [ADR 0007](docs/adr/0007-client-billing-account-project-visibility.md) — it's now restricted because it also surfaces a project's client/billing identity, not just project detail.
 
@@ -411,7 +412,7 @@ Mastra tools that call `TC_API_BASE` (fetching challenges/projects) are authoriz
 
 | Tool | Auth |
 | --- | --- |
-| `fetch-challenge-by-id` | Requestor token only — no fallback configured |
+| `fetch-challenge-by-id` | Requestor token only — no fallback configured. The `challenge-context` workflow does **not** go through the tool for its fetch: it calls the same `fetchChallenge` helper in-process with `forceM2M` (service M2M token), gated by the workflow's own access policy — see the [ADR 0002 addendum](docs/adr/0002-tc-api-requestor-token-with-m2m-fallback.md#addendum--2026-11-10-challenge-context-workflow-reads-with-m2m-disable_auth-uses-m2m) |
 | `search-challenges` | Requestor token only — no fallback configured |
 | `fetch-project-by-id` | Requestor token only — no fallback configured, and **never** `forceM2M` for any caller, including its billing-account client enrichment call (ADR 0007) |
 | `fetch-challenge-resources` | Requestor token when the caller is `administrator`; tc-ai-api's own M2M token (`forceM2M`) for any other RBAC-allowed caller (e.g. `Talent Manager`) — see [ADR 0005](docs/adr/0005-challenge-resources-tool-for-challenge-search-agent.md) |
@@ -463,7 +464,7 @@ Four agents are registered in `src/mastra/index.ts`, all built via the shared `c
 | Agent (registry key) | ID | Default model | Memory | Tools |
 | --- | --- | --- | --- | --- |
 | `skillsMatchingAgent` | `skillsMatchingAgent` | AWSBedrock `us.anthropic.claude-haiku-5-5` | PostgreSQL-backed | — (workflow calls skill tools directly) |
-| `challengeParserAgent` | `challenge-parser-agent` | AWSBedrock `us.anthropic.claude-sonnet-5` | — | — (structured-output extractor) |
+| `challengeParserAgent` | `challenge-parser-agent` | AWSBedrock `us.anthropic.claude-sonnet-5-5` | — | — (structured-output extractor) |
 | `challengeSearchAgent` | `challenge-search-agent` | AWSBedrock `us.anthropic.claude-haiku-5-5` | In-memory, last 10 messages | `challengeVectorQueryTool`, `fetchProjectTool`, `fetchChallengeTool`, `fetchChallengeResourcesTool`, `fetchClientProjectsTool` |
 | `jdRewriterAgent` | `jd-rewriter-agent` | AWSBedrock `us.anthropic.claude-haiku-5-5` | — | — (structured-output rewriter) |
 
@@ -479,7 +480,7 @@ Every default is overridable per-agent via `<AGENT>_AI_PROVIDER` / `<AGENT>_AI_M
 | **Model**   | `createModel('AWSBedrock', 'us.anthropic.claude-haiku-5-5')` by default |
 | **Memory**  | PostgreSQL-backed conversation memory        |
 | **Scorers** | Answer Relevancy, Prompt Alignment — sampled, only when `LOCAL_DEV=true` |
-| **Access**  | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `skill-extraction-workflow` |
+| **Access**  | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager']`, no `scopes` (all M2M callers denied) — same gate as `skill-extraction-workflow` |
 
 **System Prompt Behavior:**
 
@@ -497,10 +498,10 @@ The agent is used within the workflow's `generateSkillCandidateTerms` step via i
 | Property   | Value                                                          |
 | ---------- | --------------------------------------------------------------- |
 | **ID**     | `challenge-parser-agent`                                       |
-| **Model**  | `createModel('AWSBedrock', 'us.anthropic.claude-sonnet-5')` by default |
+| **Model**  | `createModel('AWSBedrock', 'us.anthropic.claude-sonnet-5-5')` by default |
 | **Memory** | None                                                            |
 | **Tools**  | None — pure structured-output extractor                        |
-| **Access** | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `challenge-context` |
+| **Access** | `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, `scopes: ['ai:context-workflow:create']` (the AI reviewer's M2M token) — same gate as `challenge-context` |
 
 Reads a full challenge specification (public + private description, skills, metadata) and returns structured JSON: requirements (grouped), tech stack, runtime environment, existing-codebase status, and submission guidelines. Used by `challenge-context-workflow`'s `parse-challenge-context` step, invoked as four focused, partly-parallel extraction calls (requirements+grouping, then tech/runtime + codebase + guidelines in parallel) via `generateWithStructuredOutputFallback`, each validated against the source text afterward to prune hallucinated items.
 
@@ -675,7 +676,7 @@ The core business logic lives in `skill-extraction-workflow.ts`, organized as a 
 
 **Input:** `{ jobDescription: string }`  
 **Output:** `{ jobDescription, matches: [{ id, name, score }], skillCandidateTerms: string[] }`  
-**Access:** `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot']`, no `scopes` (all M2M callers denied) — same gate as `skillsMatchingAgent`, which it invokes in-process
+**Access:** `restricted` — `roles: ['administrator', 'Talent Manager', 'Copilot', 'Project Manager']`, no `scopes` (all M2M callers denied) — same gate as `skillsMatchingAgent`, which it invokes in-process
 
 #### Step Pipeline
 
@@ -1031,6 +1032,8 @@ sequenceDiagram
 
 `fetch-challenge-by-id`, `search-challenges`, and `fetch-project-by-id` are **not** listed in `TOOL_M2M_FALLBACK_CONFIG` today, so for them the "else" branch never fires — a 401/403 from the requestor's own token is returned as-is.
 
+With `DISABLE_AUTH=true` (local development) no request carries a bearer token at all, so `callTcApi()` uses the service M2M token for **any** tool when there is no requestor token — including the tools above that otherwise never escalate. This needs working `M2M_AUTH_CLIENT_ID`/`M2M_AUTH_CLIENT_SECRET` locally, never applies when a requestor token is present, and never applies with auth enabled.
+
 `fetch-challenge-resources` (ADR 0005) doesn't fit this diagram: its upstream API returns `200` with a silently empty result for an under-privileged caller rather than a `401`/`403`, so there's nothing for the reactive fallback above to react to. It instead decides the credential *before* calling `callTcApi()` — `forceM2M: true` unless the caller is `administrator` — via `shouldForceM2M`, then calls once with whichever credential it picked. See [ADR 0005](docs/adr/0005-challenge-resources-tool-for-challenge-search-agent.md) Decision 3/4.
 
 ### Agent Interaction — Term Extraction Detail
@@ -1100,7 +1103,7 @@ These are **unauthenticated** calls (no bearer token forwarded). The API base UR
 | `{TC_API_BASE}/v6/billing-accounts?clientId=` | `GET` | List a client's billing accounts (paginated) | `fetchClientProjectsTool` (ADR 0007) |
 | `{TC_API_BASE}/v6/projects?billingAccountId=` | `GET` | List a billing account's projects (paginated via headers, not a body envelope) | `fetchClientProjectsTool` (ADR 0007) |
 
-Authorized as the **requesting user** for `fetchChallengeTool`/`searchChallengesTool` — the bearer token that authenticated the caller of `tc-ai-api` (member or M2M) is forwarded as-is via `callTcApi()`. See [Requestor Token Propagation to Topcoder Platform Tools](#requestor-token-propagation-to-topcoder-platform-tools) and [ADR 0002](docs/adr/0002-tc-api-requestor-token-with-m2m-fallback.md). No reactive M2M fallback is configured for either. `fetchProjectTool` is also requestor-token-only, including for its billing-account enrichment call, and **never** escalates to M2M ([ADR 0007](docs/adr/0007-client-billing-account-project-visibility.md)) — even though, unlike the two above, it's now `restricted` rather than `public`. `fetchClientProjectsTool` also forwards the requestor's token for every call and omits accounts without visible projects for non-admin callers (PM-6517). `fetchChallengeResourcesTool` branches instead (`forceM2M`, ADR 0005): the requestor's own token only when they're `administrator`, tc-ai-api's service M2M token otherwise.
+Authorized as the **requesting user** for `fetchChallengeTool`/`searchChallengesTool` — the bearer token that authenticated the caller of `tc-ai-api` (member or M2M) is forwarded as-is via `callTcApi()`. See [Requestor Token Propagation to Topcoder Platform Tools](#requestor-token-propagation-to-topcoder-platform-tools) and [ADR 0002](docs/adr/0002-tc-api-requestor-token-with-m2m-fallback.md). No reactive M2M fallback is configured for either. The one exception is `challenge-context-workflow`, whose `fetch-challenge-details` step calls the exported `fetchChallenge` helper with `forceM2M: true` (service M2M token) instead of executing the tool — `challenge-ingestion-workflow` still executes the tool with the requestor's token. `fetchProjectTool` is also requestor-token-only, including for its billing-account enrichment call, and **never** escalates to M2M ([ADR 0007](docs/adr/0007-client-billing-account-project-visibility.md)) — even though, unlike the two above, it's now `restricted` rather than `public`. `fetchClientProjectsTool` also forwards the requestor's token for every call and omits accounts without visible projects for non-admin callers (PM-6517). `fetchChallengeResourcesTool` branches instead (`forceM2M`, ADR 0005): the requestor's own token only when they're `administrator`, tc-ai-api's service M2M token otherwise.
 
 ### 3. Ollama LLM API
 
@@ -1115,7 +1118,7 @@ Authorized as the **requesting user** for `fetchChallengeTool`/`searchChallenges
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `https://{AUTH0_DOMAIN}/.well-known/jwks.json`             | JWKS for member token verification                                                                                                  |
 | `https://{AUTH0_M2M_DOMAIN}/.well-known/jwks.json`         | JWKS for M2M token verification                                                                                                     |
-| `{M2M_AUTH_URL}` (proxied via `M2M_AUTH_PROXY_SERVER_URL`) | Issues tc-ai-api's own service M2M token (`M2MService`) — used only as an unconfigured fallback credential, not the default for any tool today |
+| `{M2M_AUTH_URL}` (proxied via `M2M_AUTH_PROXY_SERVER_URL`) | Issues tc-ai-api's own service M2M token (`M2MService`) — used for `forceM2M` calls (incl. the `challenge-context` workflow's challenge fetch), tools opted into fallback, and token-less calls under `DISABLE_AUTH=true` |
 
 ### 5. PostgreSQL
 
@@ -1157,7 +1160,7 @@ A code review automation workflow (details in the workflow file).
 
 ### Docker
 
-The multi-stage Dockerfile builds with Node.js 26.12.1 and pnpm 11.15.1, installs the frozen root lockfile, and runs lint, tests and dependency compatibility checks. The generated `.mastra/output` server receives the same security overrides and immutable shared-client reference before its production dependencies are installed.
+The multi-stage Dockerfile builds with Node.js 26.13.1 and pnpm 11.15.1, installs the frozen root lockfile, and runs lint, tests and dependency compatibility checks. The generated `.mastra/output` server receives the same security overrides and immutable shared-client reference before its production dependencies are installed.
 
 The final Alpine image contains the generated server and the `workspace` skill assets. It uses Alpine's dynamically linked Node.js 26 package, runs as UID 10001, and starts `index.mjs` directly. Mastra Studio is disabled and temporary files use `/tmp`. `WORKSPACE_PATH` defaults to `/app/workspace`; ECS may override it. The server listens on `PORT` (default 3000). Supply configuration through ECS environment variables or secrets; `.env` files are excluded from the image.
 
@@ -1185,11 +1188,11 @@ Mastra automatically exposes the following REST endpoints:
 
 | Endpoint | Method | Description | Access (see [Access control](#access-control)) |
 | --- | --- | --- | --- |
-| `/v6/ai/workflows/skill-extraction-workflow/start` | `POST` | Start the skill extraction workflow | `administrator`, `Talent Manager`, `Copilot` members; M2M denied |
+| `/v6/ai/workflows/skill-extraction-workflow/start` | `POST` | Start the skill extraction workflow | `administrator`, `Talent Manager`, `Copilot`, `Project Manager` members; M2M denied |
 | `/v6/ai/workflows/skill-extraction-workflow/runs/:runId` | `GET` | Get workflow run status/result | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/generate` | `POST` | Direct agent text generation | same as above |
 | `/v6/ai/agents/skillsMatchingAgent/stream` | `POST` | Direct agent streaming generation | same as above |
-| `/v6/ai/workflows/challenge-context/start` | `POST` | Structured challenge context extraction | `administrator`, `Talent Manager`, `Copilot` members; M2M denied |
+| `/v6/ai/workflows/challenge-context/start` | `POST` | Structured challenge context extraction | `administrator`, `Talent Manager`, `Copilot` members; M2M with `ai:context-workflow:create` |
 | `/v6/ai/workflows/jd-autowrite/start` | `POST` | Rewrite a job description into canonical form | `administrator`, `Talent Manager` members; M2M denied |
 | `/v6/ai/workflows/challenge-search/start` | `POST` | Deterministic ranked challenge search (no LLM) | `administrator`, `Talent Manager` members; M2M denied |
 | `/v6/ai/agents/challenge-search-agent/generate` | `POST` | Synthesised NL challenge search | `administrator`, `Talent Manager` members; M2M denied |
