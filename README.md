@@ -159,6 +159,8 @@ tc-ai-api/
 | `RAG_TOP_K`                         | No       | `10`                                   | Default result count for challenge vector search                  |
 | `CHALLENGE_SEARCH_AI_PROVIDER`      | No       | `AWSBedrock`                           | Model provider for `challenge-search-agent`                       |
 | `CHALLENGE_SEARCH_AI_MODEL_ID`      | No       | `us.anthropic.claude-haiku-5-5`        | Model id for `challenge-search-agent`                              |
+| `CHALLENGE_SEARCH_SCOPE_GUARD_MODE` | No       | `redirect`                             | How `challenge-search-agent` handles out-of-scope requests — `redirect` (model replies with a fixed decline, no tools), `block` (tripwire, nothing stored; client must render the reason), `off` |
+| `CHALLENGE_SEARCH_SCOPE_GUARD_MODEL_ID` | No   | `CHALLENGE_SEARCH_AI_MODEL_ID`         | Model id for the scope guard's judge call                         |
 | `BEDROCK_PROMPT_CACHE_ENABLED`      | No       | `true`                                 | Global kill switch for Bedrock prompt caching (see below)         |
 | `BEDROCK_PROMPT_CACHE_TTL`          | No       | `5m`                                   | Bedrock cache checkpoint TTL — `5m` or `1h`                       |
 | `BEDROCK_CLAUDE_INFERENCE_PROFILE_ARNS` | No | — | Comma-separated application inference profile ARNs backed by a Claude 3.5+ model. Required when an `*_AI_MODEL_ID` is such an ARN: enables Claude handling (structured output without forced tool use) and prompt caching for it |
